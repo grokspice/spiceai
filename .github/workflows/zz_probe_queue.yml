@@ -1,0 +1,9 @@
+name: zz probe queued run
+on:
+  pull_request:
+jobs:
+  never-starts:
+    # A label this fork has no runner for, so the run stays queued and never executes.
+    runs-on: spiceai-dev-runners-nonexistent-probe
+    steps:
+      - run: echo hi
