@@ -1,0 +1,61 @@
+name: scratch-codeql-sarif-ram-probe
+# Scratch experiment: does Produce SARIF's `codeql database analyze` finish on
+# ubuntu-24.04 for the database spiceai/spiceai run 36392488810 uploaded?
+on: push
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, sized]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: VM shape
+        run: nproc; free -m; df -h / "${RUNNER_TEMP}"
+      - name: Download the failing run's database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh api repos/spiceai/spiceai/actions/runs/36392488810/artifacts --jq '.artifacts[]|select(.name=="codeql-database-rust")|.id')
+          echo "artifact $id"
+          gh api "repos/spiceai/spiceai/actions/artifacts/${id}/zip" > "${RUNNER_TEMP}/db.zip"
+          mkdir -p "${RUNNER_TEMP}/codeql-imported"
+          unzip -q "${RUNNER_TEMP}/db.zip" -d "${RUNNER_TEMP}/codeql-imported"
+          rm "${RUNNER_TEMP}/db.zip"
+          ls "${RUNNER_TEMP}/codeql-imported"; du -sh "${RUNNER_TEMP}/codeql-imported"
+      - name: Setup CodeQL CLI
+        id: setup-codeql
+        uses: github/codeql-action/setup-codeql@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4
+        with:
+          languages: rust
+      - name: Disk watcher
+        run: (while true; do echo "$(date -u +%H:%M:%S) $(df -m / | awk 'NR==2{print $4" MB free"}') $(free -m | awk '/Mem:/{print $3" MB used"}')" >> "${RUNNER_TEMP}/watch.log"; sleep 60; done) &
+      - name: Analyze imported database
+        env:
+          CODEQL_PATH: ${{ steps.setup-codeql.outputs.codeql-path }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          db="${RUNNER_TEMP}/codeql-imported/rust"
+          flags=()
+          if [[ "${MODE}" == sized ]]; then
+            mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+            mem_mb=$(( mem_kb / 1024 ))
+            ram_mb=$(( mem_mb - 1024 - (mem_mb > 8192 ? (mem_mb - 8192) / 20 : 0) ))
+            echo "Evaluating with --ram=${ram_mb} of ${mem_mb} MB and one thread per core"
+            flags=(--ram="${ram_mb}" --threads=0)
+          fi
+          start=$(date +%s)
+          rc=0
+          "${CODEQL_PATH}" database analyze --format=sarifv2.1.0 "${flags[@]}" \
+            --output="${RUNNER_TEMP}/rust.sarif" -- "${db}" \
+            "codeql/rust-queries:codeql-suites/rust-code-scanning.qls" || rc=$?
+          echo "RESULT mode=${MODE} exit=${rc} elapsed=$(( $(date +%s) - start ))s"
+          exit "${rc}"
+      - name: Watch log
+        if: always()
+        run: cat "${RUNNER_TEMP}/watch.log" || true
