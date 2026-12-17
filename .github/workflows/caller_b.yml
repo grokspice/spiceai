@@ -1,0 +1,13 @@
+# Two callers sharing one name, as trunk_tests.yml's scheduled run and its
+# dispatched release run share "Trunk tests".
+name: Trunk tests
+on: push
+jobs:
+  models-base:
+    uses: ./.github/workflows/stub_base.yml
+    with:
+      ref: ${{ github.sha }}
+  models-fixed:
+    uses: ./.github/workflows/stub_fixed.yml
+    with:
+      ref: ${{ github.sha }}

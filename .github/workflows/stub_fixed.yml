@@ -1,0 +1,18 @@
+name: stub fixed
+# Probe for spiceai/spiceai integration_llms.yml: the concurrency group below is
+# copied verbatim from the fix branch.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        required: false
+        type: string
+        default: ''
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.ref_name == 'trunk' && github.sha || 'any-sha' }}${{ inputs.ref && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+jobs:
+  hold:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "held 90s"; sleep 90
